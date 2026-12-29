@@ -1,0 +1,15 @@
+# Jangan pernah mengunggah keystore / rahasia
+*.keystore
+*.jks
+keystore.properties
+local.properties
+
+# Hasil build
+build/
+*.apk
+!release/PingMeteor.apk
+
+# Lain-lain
+.DS_Store
+.idea/
+*.iml
