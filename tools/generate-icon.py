@@ -16,7 +16,7 @@ from PIL import Image, ImageDraw
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RES = os.path.join(ROOT, "app", "src", "main", "res")
-PREVIEW = os.path.join(ROOT, "assets", "icon.png")
+PREVIEW = os.path.join(ROOT, "..", "your_files", "Ikon-PingMeteor.png")
 
 BG_A = (0x06, 0x3B, 0x2E)   # #063B2E
 BG_B = (0x0B, 0x6B, 0x4F)   # #0B6B4F
