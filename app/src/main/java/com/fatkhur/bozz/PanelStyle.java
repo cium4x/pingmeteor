@@ -83,6 +83,79 @@ public final class PanelStyle {
      * 15,7 detik pada 66ms/frame, proporsional dan tidak terlalu cepat.
      */
     public static final float LINE_PHASE_PER_FRAME = 0.0042f;
+    /**
+     * Alpha jendela overlay meteor. Android 12+ memblokir sentuhan yang
+     * menembus jendela FLAG_NOT_TOUCHABLE bila opacity gabungannya di
+     * atas 0,8 (untrusted touch), jadi alpha jendela dibatasi 0,8 dan
+     * meteor digambar sebagai strip tepi tipis, bukan jendela
+     * full-screen, agar tengah layar bebas overlay sama sekali.
+     */
+    public static final float OVERLAY_WINDOW_ALPHA = 0.8f;
+    /** Batas opacity gabungan agar sentuhan tembus tidak diblokir. */
+    public static final float MAX_OBSCURING_OPACITY = 0.8f;
+
+    /** Opacity gabungan dua jendela overlay yang bertumpuk. */
+    public static float combinedOpacity(float first, float second) {
+        float a = Math.max(0f, Math.min(1f, first));
+        float b = Math.max(0f, Math.min(1f, second));
+        return 1f - (1f - a) * (1f - b);
+    }
+
+    /** Lebar strip tepi meteor (dp): cukup untuk kepala+glow tipis. */
+    public static int meteorStripDp(int thicknessDp) {
+        return normalizeLineThicknessDp(thicknessDp) * 4 + 8;
+    }
+
+    /**
+     * Empat persegi strip tepi {x, y, lebar, tinggi} urutan atas, kanan,
+     * bawah, kiri, yang men-tile bingkai TANPA tumpang tindih: strip
+     * atas/bawah selebar bingkai dan memiliki sudutnya, strip kiri/kanan
+     * hanya di antara keduanya. Tumpang tindih di sudut membuat glow,
+     * rel, dan kepala tergambar dua kali sehingga tampak kotak/bracket
+     * terang di sudut. Karena tiap strip menggambar keliling virtual
+     * penuh yang ter-clip jendelanya sendiri, glow yang menyeberangi
+     * batas strip tetap diteruskan strip tetangga dan menyambung mulus.
+     * Dasar strip bawah tepat di dasar bingkai (di atas nav bar).
+     */
+    public static int[][] stripRects(int frameWidth, int frameHeight,
+                                     int stripPx) {
+        int width = Math.max(1, frameWidth);
+        int height = Math.max(1, frameHeight);
+        int strip = Math.max(1, Math.min(stripPx,
+                Math.min(width, height) / 2));
+        int sideHeight = Math.max(1, height - 2 * strip);
+        return new int[][]{
+                {0, 0, width, strip},
+                {width - strip, strip, strip, sideHeight},
+                {0, height - strip, width, strip},
+                {0, strip, strip, sideHeight}};
+    }
+
+    /**
+     * Bingkai meteor {x, y, lebar, tinggi} dalam koordinat layar FISIK:
+     * mulai tepat di bawah status bar dan berakhir tepat di atas nav/
+     * gesture bar. Ukuran masukan harus ukuran fisik layar penuh
+     * (Display.getRealSize), BUKAN DisplayMetrics.heightPixels: metrik
+     * itu sudah tinggi area pakai (tanpa status+nav bar), jadi
+     * menguranginya lagi dengan tinggi kedua bar membuat bingkai
+     * terlalu pendek dan strip bawah melintas di tengah-bawah layar
+     * (bug screenshot 2026-12-30, strip bawah di ~87% layar).
+     */
+    public static int[] frameRect(int realWidth, int realHeight,
+                                  int statusBarPx, int navBarPx) {
+        int width = Math.max(1, realWidth);
+        int status = Math.max(0, Math.min(statusBarPx, realHeight / 2));
+        int nav = Math.max(0, Math.min(navBarPx, realHeight / 2));
+        int height = Math.max(1, realHeight - status - nav);
+        return new int[]{0, status, width, height};
+    }
+
+    /** Fase meteor dari jam sistem agar semua strip tetap sinkron. */
+    public static float linePhaseAtTime(long uptimeMs) {
+        double loopMs = LINE_FRAME_MS / (double) LINE_PHASE_PER_FRAME;
+        double wrapped = (uptimeMs % (long) loopMs) / loopMs;
+        return normalizeLinePhase((float) wrapped);
+    }
 
     // Status warna globe.
     public static final int STATUS_INITIAL = 0;

@@ -8,6 +8,7 @@ import android.graphics.RectF;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.os.SystemClock;
 import android.view.View;
 
 /**
@@ -40,6 +41,13 @@ public class RunningLineView extends View {
     private float meteorSaturation = 1f;
     private boolean lineShown = false;
     private boolean animating = false;
+    // Strip tepi: view ini hanya jendela tipis di satu sisi layar,
+    // tetapi menggambar keliling virtual penuh yang digeser offset,
+    // jadi tengah layar tidak tertutup jendela overlay sama sekali.
+    private float virtualWidth = 0f;
+    private float virtualHeight = 0f;
+    private float offsetX = 0f;
+    private float offsetY = 0f;
 
     private final Runnable frame = new Runnable() {
         @Override
@@ -50,7 +58,7 @@ public class RunningLineView extends View {
                 handler.postDelayed(this, 1000);
                 return;
             }
-            phase = PanelStyle.advanceLinePhase(phase, 1);
+            phase = PanelStyle.linePhaseAtTime(SystemClock.uptimeMillis());
             invalidate();
             handler.postDelayed(this, PanelStyle.LINE_FRAME_MS);
         }
@@ -91,6 +99,16 @@ public class RunningLineView extends View {
 
     public int getMeteorCount() {
         return meteorCount;
+    }
+
+    /** Atur bingkai virtual penuh + offset strip ini di dalamnya. */
+    public void setStripFrame(float frameWidth, float frameHeight,
+                              float stripOffsetX, float stripOffsetY) {
+        virtualWidth = frameWidth;
+        virtualHeight = frameHeight;
+        offsetX = stripOffsetX;
+        offsetY = stripOffsetY;
+        invalidate();
     }
 
     /** Warna meteor dari preset/hue khusus; langsung digambar ulang. */
@@ -182,8 +200,10 @@ public class RunningLineView extends View {
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
         if (!lineShown) return;
-        float width = getWidth();
-        float height = getHeight();
+        phase = PanelStyle.linePhaseAtTime(SystemClock.uptimeMillis());
+        float width = virtualWidth > 0f ? virtualWidth : getWidth();
+        float height = virtualHeight > 0f ? virtualHeight : getHeight();
+        canvas.translate(-offsetX, -offsetY);
         if (width <= thicknessPx || height <= thicknessPx) return;
 
         float inset = thicknessPx / 2f;

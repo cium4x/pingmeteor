@@ -12,6 +12,7 @@ import android.content.pm.ServiceInfo;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
+import android.graphics.Point;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
@@ -109,8 +110,9 @@ public class OverlayService extends Service {
     private GlobeView globeView;
     private TextView panelText;
     private WindowManager.LayoutParams params;
-    private RunningLineView lineView;
-    private WindowManager.LayoutParams lineParams;
+    private final RunningLineView[] lineViews = new RunningLineView[4];
+    private final WindowManager.LayoutParams[] lineParams =
+            new WindowManager.LayoutParams[4];
     private float density = 1f;
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -549,6 +551,7 @@ public class OverlayService extends Service {
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT);
         // Jangkar kanan atas: panel tumbuh ke kiri saat teks memanjang,
@@ -572,75 +575,140 @@ public class OverlayService extends Service {
 
     /**
      * Samakan overlay meteor dengan saklar/ketebalan/status ping.
-     * Jendela komet memenuhi bingkai dekor sistem: tepi atas tepat di
-     * bawah status bar, sisi lain menempel tepi area aman di atas
-     * navigation/gesture bar sebisa mungkin. Tanpa FLAG_LAYOUT_IN_SCREEN
-     * supaya sistem tetap menghormati bingkai dekor tersebut. Komet
-     * tidak bisa digeser dan non-touchable. Ia memakai hasil ping yang
-     * sama dengan panel; tidak ada thread ping kedua.
+     * Meteor digambar sebagai empat strip tepi tipis (atas/kanan/bawah/
+     * kiri), BUKAN satu jendela full-screen: jendela full-screen
+     * FLAG_NOT_TOUCHABLE dengan alpha 1,0 membuat Android/ColorOS
+     * memblokir sentuhan ke aplikasi di bawahnya (untrusted touch,
+     * opacity gabungan di atas 0,8), apalagi bila dua aplikasi meteor
+     * berjalan bersamaan. Strip hanya menutup tepi layar, alpha
+     * jendelanya 0,8, dan tengah layar bebas overlay sama sekali,
+     * jadi ketukan di aplikasi lain selalu tembus. Setiap strip
+     * menggambar keliling virtual yang sama dengan offset berbeda dan
+     * fase dari jam sistem, jadi meteor tetap menyambung di sudut.
      */
     private void syncLineOverlay() {
         if (!lineEnabled || !running) {
             removeLineOverlay();
             return;
         }
-        if (lineView == null) {
-            lineView = new RunningLineView(this);
-            lineView.setLineThicknessPx(dp(lineThicknessDp));
-            lineView.setMeteorCount(meteorCount);
-            lineView.setMeteorColor(meteorColorPreset, meteorColorHue);
-            lineParams = new WindowManager.LayoutParams(
-                    WindowManager.LayoutParams.MATCH_PARENT,
-                    WindowManager.LayoutParams.MATCH_PARENT,
-                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                            | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
-                    PixelFormat.TRANSLUCENT);
-            lineParams.gravity = Gravity.TOP | Gravity.START;
-            lineParams.x = 0;
-            lineParams.y = 0;
-            try {
-                windowManager.addView(lineView, lineParams);
-            } catch (RuntimeException e) {
-                // Izin overlay mungkin baru dicabut; panel tetap jalan.
-                lineView = null;
-                lineParams = null;
-                return;
-            }
-        } else if (lineParams != null) {
-            lineView.setLineThicknessPx(dp(lineThicknessDp));
-            lineView.setMeteorCount(meteorCount);
-            lineView.setMeteorColor(meteorColorPreset, meteorColorHue);
-            lineParams.width = WindowManager.LayoutParams.MATCH_PARENT;
-            lineParams.height = WindowManager.LayoutParams.MATCH_PARENT;
-            lineParams.x = 0;
-            lineParams.y = 0;
-            if (lineView.getParent() != null) {
+        int stripPx = dp(PanelStyle.meteorStripDp(lineThicknessDp));
+        int[] frame = overlayFrame();
+        int frameWidth = frame[2];
+        int frameHeight = frame[3];
+        // Strip men-tile bingkai tanpa tumpang tindih di sudut (strip
+        // atas/bawah memiliki sudut, kiri/kanan di antaranya) dan semua
+        // diposisikan eksplisit dari kiri-atas bingkai. Gravity BOTTOM/
+        // END lama menempel ke dasar/kanan layar termasuk area nav bar,
+        // tidak cocok dengan bingkai virtual, sehingga segmen bawah
+        // melayang dan sudut tergambar dua kali seperti bracket.
+        int[][] rects = PanelStyle.stripRects(
+                frameWidth, frameHeight, stripPx);
+        for (int i = 0; i < lineViews.length; i++) {
+            if (lineViews[i] == null) {
+                lineViews[i] = new RunningLineView(this);
+                lineParams[i] = new WindowManager.LayoutParams(
+                        rects[i][2], rects[i][3],
+                        WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                                | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                                | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                                | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                        PixelFormat.TRANSLUCENT);
+                lineParams[i].gravity = Gravity.TOP | Gravity.START;
+                lineParams[i].x = rects[i][0];
+                lineParams[i].y = frame[1] + rects[i][1];
+                lineParams[i].alpha = PanelStyle.OVERLAY_WINDOW_ALPHA;
                 try {
-                    windowManager.updateViewLayout(lineView, lineParams);
-                } catch (RuntimeException ignored) {
+                    windowManager.addView(lineViews[i], lineParams[i]);
+                } catch (RuntimeException e) {
+                    // Izin overlay mungkin baru dicabut; panel tetap jalan.
+                    lineViews[i] = null;
+                    lineParams[i] = null;
+                    continue;
+                }
+            } else if (lineParams[i] != null) {
+                lineParams[i].width = rects[i][2];
+                lineParams[i].height = rects[i][3];
+                lineParams[i].gravity = Gravity.TOP | Gravity.START;
+                lineParams[i].x = rects[i][0];
+                lineParams[i].y = frame[1] + rects[i][1];
+                lineParams[i].flags =
+                        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                                | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                                | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                                | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN;
+                lineParams[i].alpha = PanelStyle.OVERLAY_WINDOW_ALPHA;
+                if (lineViews[i].getParent() != null) {
+                    try {
+                        windowManager.updateViewLayout(
+                                lineViews[i], lineParams[i]);
+                    } catch (RuntimeException ignored) {
+                    }
                 }
             }
+            lineViews[i].setLineThicknessPx(dp(lineThicknessDp));
+            lineViews[i].setMeteorCount(meteorCount);
+            lineViews[i].setMeteorColor(meteorColorPreset, meteorColorHue);
+            lineViews[i].setStripFrame(frameWidth, frameHeight,
+                    rects[i][0], rects[i][1]);
         }
         updateLineVisibility(lastResult);
     }
 
+    /**
+     * Bingkai meteor dalam koordinat layar fisik: tepat di bawah status
+     * bar sampai tepat di atas nav/gesture bar. Ukuran diambil dari
+     * Display.getRealSize (layar fisik penuh), bukan
+     * DisplayMetrics.heightPixels yang sudah merupakan tinggi area
+     * pakai tanpa kedua bar; menguranginya lagi membuat strip bawah
+     * jatuh di tengah-bawah layar (bug 2026-12-30). Strip memakai
+     * FLAG_LAYOUT_IN_SCREEN agar x/y dihitung dari sudut fisik layar,
+     * dan y strip digeser setinggi status bar.
+     */
+    private int[] overlayFrame() {
+        Point real = new Point();
+        try {
+            windowManager.getDefaultDisplay().getRealSize(real);
+        } catch (RuntimeException ignored) {
+        }
+        if (real.x <= 0 || real.y <= 0) {
+            real.x = getResources().getDisplayMetrics().widthPixels;
+            real.y = getResources().getDisplayMetrics().heightPixels
+                    + systemBarHeight("status_bar_height")
+                    + systemBarHeight("navigation_bar_height");
+        }
+        return PanelStyle.frameRect(real.x, real.y,
+                systemBarHeight("status_bar_height"),
+                systemBarHeight("navigation_bar_height"));
+    }
+
+    private int systemBarHeight(String resourceName) {
+        int id = getResources().getIdentifier(
+                resourceName, "dimen", "android");
+        return id > 0 ? getResources().getDimensionPixelSize(id) : 0;
+    }
+
     private void updateLineVisibility(PingEngine.Result result) {
-        if (lineView == null) return;
-        lineView.setLineShown(PanelStyle.lineVisible(lineEnabled, result));
+        boolean shown = PanelStyle.lineVisible(lineEnabled, result);
+        for (RunningLineView view : lineViews) {
+            if (view != null) view.setLineShown(shown);
+        }
     }
 
     private void removeLineOverlay() {
-        if (lineView != null) {
-            lineView.stopAnimation();
-            if (windowManager != null && lineView.getParent() != null) {
-                try {
-                    windowManager.removeView(lineView);
-                } catch (IllegalArgumentException ignored) {
+        for (int i = 0; i < lineViews.length; i++) {
+            if (lineViews[i] != null) {
+                lineViews[i].stopAnimation();
+                if (windowManager != null
+                        && lineViews[i].getParent() != null) {
+                    try {
+                        windowManager.removeView(lineViews[i]);
+                    } catch (IllegalArgumentException ignored) {
+                    }
                 }
+                lineViews[i] = null;
+                lineParams[i] = null;
             }
-            lineView = null;
-            lineParams = null;
         }
     }
 
@@ -648,24 +716,9 @@ public class OverlayService extends Service {
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         density = getResources().getDisplayMetrics().density;
-        // Rotasi/ukuran layar berubah: jendela komet tetap memenuhi
-        // bingkai dekor dan kelilingnya dihitung ulang dari ukuran baru.
-        if (lineView != null && lineParams != null) {
-            lineView.setLineThicknessPx(dp(lineThicknessDp));
-            lineView.setMeteorCount(meteorCount);
-            lineView.setMeteorColor(meteorColorPreset, meteorColorHue);
-            lineParams.width = WindowManager.LayoutParams.MATCH_PARENT;
-            lineParams.height = WindowManager.LayoutParams.MATCH_PARENT;
-            lineParams.x = 0;
-            lineParams.y = 0;
-            if (lineView.getParent() != null) {
-                try {
-                    windowManager.updateViewLayout(lineView, lineParams);
-                } catch (RuntimeException ignored) {
-                }
-            }
-            lineView.invalidate();
-        }
+        // Rotasi/ukuran layar berubah: strip meteor dihitung ulang dari
+        // bingkai baru, keliling virtual mengikuti ukuran baru.
+        syncLineOverlay();
         applyPanelStyle();
     }
 
