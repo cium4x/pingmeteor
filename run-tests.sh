@@ -1,11 +1,9 @@
 #!/bin/bash
-# Unit test JVM untuk PingMeteor (PingEngine, AutoStartPolicy, PanelStyle, PanelGesture, SettingsSelection) (tanpa Android/emulator).
+# Unit test JVM untuk Bozz (PingEngine, AutoStartPolicy, PanelStyle, PanelGesture, SettingsSelection) (tanpa Android/emulator).
 set -euo pipefail
 cd "$(dirname "$0")"
-if [ -d "$HOME/workspace/tools/jdk17" ]; then
-  export JAVA_HOME="${JAVA_HOME:-$HOME/workspace/tools/jdk17}"
-  export PATH="$JAVA_HOME/bin:$PATH"
-fi
+export JAVA_HOME="$HOME/workspace/tools/jdk17"
+export PATH="$JAVA_HOME/bin:$PATH"
 OUT="build/test"
 rm -rf "$OUT"
 mkdir -p "$OUT"

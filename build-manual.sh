@@ -23,7 +23,7 @@ mkdir -p "$OUT/gen" "$OUT/classes" "$OUT/dex"
   --manifest app/src/main/AndroidManifest.xml --rename-manifest-package com.fatkhur.bozz \
   --java "$OUT/gen" \
   --min-sdk-version 26 --target-sdk-version 34 \
-  --version-code 10 --version-name 1.9 \
+  --version-code 13 --version-name 1.12 \
   "$OUT/compiled.zip"
 
 find app/src/main/java "$OUT/gen" -name '*.java' > "$OUT/sources.txt"
