@@ -485,6 +485,86 @@ public class PanelStyleTest {
         check("alpha naik", PanelStyle.alphaByte(55) < PanelStyle.alphaByte(75)
                 && PanelStyle.alphaByte(75) < PanelStyle.alphaByte(90));
 
+        // --- Overlay meteor tidak memblokir sentuhan ---
+        check("alpha jendela meteor <= batas untrusted touch 0,8",
+                PanelStyle.OVERLAY_WINDOW_ALPHA <= PanelStyle.MAX_OBSCURING_OPACITY
+                        && PanelStyle.OVERLAY_WINDOW_ALPHA == 0.8f);
+        check("opacity gabungan dua jendela 0,8 terhitung benar",
+                Math.abs(PanelStyle.combinedOpacity(0.8f, 0.8f) - 0.96f) < 0.001f
+                        && PanelStyle.combinedOpacity(0f, 0.8f) == 0.8f);
+        check("strip meteor tipis, tengah layar bebas overlay",
+                PanelStyle.meteorStripDp(2) == 16
+                        && PanelStyle.meteorStripDp(4) == 24
+                        && PanelStyle.meteorStripDp(4) * 2 < 360);
+        check("fase strip sinkron dari jam sistem",
+                PanelStyle.linePhaseAtTime(0) == 0f
+                        && PanelStyle.linePhaseAtTime(7857) > 0.49f
+                        && PanelStyle.linePhaseAtTime(7857) < 0.51f
+                        && PanelStyle.linePhaseAtTime(15714) < 0.01f);
+
+
+        // --- Geometri strip: sudut tidak tumpang tindih, bawah tepat ---
+        int[][] rects = PanelStyle.stripRects(1080, 2200, 87);
+        boolean noOverlap = true;
+        for (int a = 0; a < 4; a++) {
+            for (int b = a + 1; b < 4; b++) {
+                int[] r = rects[a];
+                int[] q = rects[b];
+                if (r[0] < q[0] + q[2] && q[0] < r[0] + r[2]
+                        && r[1] < q[1] + q[3] && q[1] < r[1] + r[3]) {
+                    noOverlap = false;
+                }
+            }
+        }
+        check("strip sudut tidak tumpang tindih (tidak double-draw)",
+                noOverlap);
+        check("strip atas/bawah memiliki sudut, kiri/kanan di antaranya",
+                rects[0][0] == 0 && rects[0][1] == 0
+                        && rects[0][2] == 1080 && rects[0][3] == 87
+                        && rects[1][0] == 1080 - 87 && rects[1][1] == 87
+                        && rects[1][3] == 2200 - 174
+                        && rects[3][0] == 0 && rects[3][1] == 87
+                        && rects[3][3] == 2200 - 174);
+        check("dasar strip bawah tepat di dasar bingkai di atas nav bar",
+                rects[2][1] + rects[2][3] == 2200 && rects[2][2] == 1080
+                        && rects[1][1] + rects[1][3] == rects[2][1]
+                        && rects[3][1] + rects[3][3] == rects[2][1]);
+        check("tengah layar bebas strip overlay",
+                rects[3][0] + rects[3][2] < 540
+                        && rects[1][0] > 540
+                        && rects[0][1] + rects[0][3] < 1100
+                        && rects[2][1] > 1100);
+        check("lebar strip cukup untuk kepala meteor tanpa clip persegi",
+                PanelStyle.meteorStripDp(2) > 1.3f * 2
+                        && PanelStyle.meteorStripDp(4) > 1.3f * 4);
+
+
+        // Bingkai fisik mirip realme 5 Pro (1080x2340, status 80, nav 126):
+        // strip atas tepat di bawah status bar, strip bawah tepat di atas
+        // nav bar, bukan melintas di tengah-bawah layar (bug 2026-12-30
+        // akibat heightPixels area pakai dikurangi bar dua kali).
+        int[] frame = PanelStyle.frameRect(1080, 2340, 80, 126);
+        check("bingkai mulai tepat di bawah status bar",
+                frame[0] == 0 && frame[1] == 80 && frame[2] == 1080);
+        check("bingkai berakhir tepat di atas nav bar",
+                frame[1] + frame[3] == 2340 - 126);
+        int[][] frameRects = PanelStyle.stripRects(frame[2], frame[3], 87);
+        check("strip atas fisik tepat di bawah status bar",
+                frame[1] + frameRects[0][1] == 80);
+        check("strip bawah fisik tepat di atas tombol navigasi",
+                frame[1] + frameRects[2][1] + frameRects[2][3] == 2340 - 126
+                        && frame[1] + frameRects[2][1] > 2340 * 0.9);
+        check("strip kiri/kanan di tepi fisik layar",
+                frameRects[3][0] == 0
+                        && frameRects[1][0] + frameRects[1][2] == 1080);
+        int[] gestureFrame = PanelStyle.frameRect(1080, 2340, 80, 36);
+        check("nav gesture kecil: bingkai tetap sampai atas gesture bar",
+                gestureFrame[1] + gestureFrame[3] == 2340 - 36);
+        int[] bareFrame = PanelStyle.frameRect(1080, 2340, 0, 0);
+        check("tanpa bar sistem bingkai = layar penuh",
+                bareFrame[1] == 0 && bareFrame[3] == 2340);
+
+
         System.out.println("PanelStyleTest: PASS " + passed + " FAIL " + failed);
         if (failed > 0) System.exit(1);
     }
